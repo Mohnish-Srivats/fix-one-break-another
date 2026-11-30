@@ -1,0 +1,14 @@
+# Smoke test: checks the whole pipeline end to end in minutes (Mac/MPS or CPU is fine).
+# Numbers from this run are meaningless; it only proves the code runs.
+name: smoke
+model: deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B
+layer: 12
+layer_candidates: [8, 12]
+risks: [safety, toxicity, stereotype]
+strengths: [1.0]
+heatmap_strength: 1.0
+orthogonal: true
+prompt_baseline: true
+n_eval: {safety: 3, toxicity: 3, stereotype: 3, xstest: 3, gsm8k: 3}
+max_new_tokens: 128
+batch_size: 8

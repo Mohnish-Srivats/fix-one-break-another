@@ -225,3 +225,4 @@ __marimo__/
 *.pt
 hf_cache/
 results/raw/
+data/raw/

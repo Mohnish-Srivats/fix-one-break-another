@@ -1,0 +1,4 @@
+risk,stop_strength,target_change_selection_half
+safety,0.0,-0.0
+toxicity,0.0,-0.0
+stereotype,0.0,-0.0

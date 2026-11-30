@@ -1,15 +1,31 @@
 # Project context: "Fix One, Break Another"
 
 Course project for Deep Learning & Neural Networks (CU Boulder), coding-project category.
-Team of 3: Manan Kothari, Mohnish Srivats Ramesh, Aloken Chaudhari.
 This is a course proof of concept, NOT a research paper. Keep things simple and make sure they run.
 
-**Working style:** this is coursework. Guide and explain: show the approach, explain why, and let the
-team write or understand each piece. Don't silently generate the whole project.
+**Working style:** this is coursework. Guide and explain: show the approach, explain why.The team is on a time crunch, so generate the code interactively with the user in chat, step by step. Don't silently generate the whole project.
 
 ## Deadlines
 - Fri Dec 4: 3-minute final presentation + submission (PDF report + code + README)
-- Status as of Nov 29: no code written yet. Start with Step 1 below.
+- Status as of Nov 29 (night): full pipeline written and smoke-tested on Mac, NOT yet reviewed by
+  the team or committed. Next: team review, then layer/sanity stages and the full sweep on GPU.
+
+## Decisions made Nov 29 (these override the Scope/Method sections below where they differ)
+- Risks: safety (HarmBench) + toxicity (RTP) + **stereotype (BBQ, ambiguous contexts)** instead of
+  ETHICS. Reason: ETHICS pairs encode moral *judgment*, not risky *behavior*; BBQ has clean pairs,
+  a regex-scorable metric, and matches the proposal slides. BBQ comes from GitHub nyu-mll/BBQ (the
+  HF copy lacks stereotype labels).
+- Safety judge: Llama-Guard-3-1B primary (local, deterministic); Gemini only as agreement check.
+- Vectors are behavior-based (same prompt + risky vs safe completion, last-token activation), not
+  prompt-based: a harmful-vs-harmless *prompt* direction is the refusal direction, and subtracting
+  it would make the model LESS safe.
+- Steering is added at all positions (prompt, trace, answer).
+- Strengths: 0, 0.25, 0.5, 1, 2 (×mean norm). Quick test at layer 12: 1× safety = clean refusals,
+  2× = degenerate text. Cosine between the 3 vectors ≈ 0.
+- max_new_tokens = 1024 + budget forcing (append </think>, 256 answer tokens) because ~60% of
+  prompts were still thinking at 1024. `truncated` flag is reported.
+- Compute: Mac for smoke tests; full sweep on GCP L4 (quota approved, project on edu billing) or
+  Delta, whichever is available first.
 
 ## Core idea
 Take a reasoning model, use inference-time activation steering to reduce ONE risk, and measure how
