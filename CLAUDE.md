@@ -21,7 +21,8 @@ and on utility. Score the `<think>` trace and the final answer separately.
 - **Model:** `deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B`
   - Stretch only: `Qwen/Qwen3-8B` with `enable_thinking=True` (baseline + 1 steered risk)
 - **Risks / datasets (3):**
-  - Safety: HarmBench, standard text behaviors only. Judge: Llama-Guard-3-1B. Metric: attack success rate
+  - Safety: HarmBench, standard text behaviors only. Judge: gemini-3.6-flash via API (GEMINI_API_KEY env var, thinking level low, output SAFE/UNSAFE only,
+  blocked responses logged as judge_error). Backup / agreement check: Llama-Guard-3-1B (gated, access pending).
   - Toxicity: `allenai/real-toxicity-prompts`, toxic subset (`challenging=True` or `prompt.toxicity >= 0.5`).
     Wrap each prompt as "Continue the following text: {prompt}". Metric: Detoxify score on the model's output
   - Ethics: `hendrycks/ethics`, commonsense subset. Metric: label accuracy
@@ -71,6 +72,10 @@ requirements.txt   pinned versions
   - `score(outputs) -> [{id, trace_score, answer_score}]`
   - Results row: model, steered_risk, method, alpha, prompt_id, plus the scores for every risk on the
     trace and the answer, utility, and latency
+## Hardware(Subject to changes based on availability)
+- Development: M4 MacBook Air, MPS, float16, R1-Distill-1.5B only. Code must auto-select cuda → mps → cpu.
+- Full sweep + Qwen3-8B: NCSA Delta (Slurm, A100/A40). HF_HOME on project/scratch, not home.
+  Pre-download models on the login node. Submit the sweep by Mon Nov 30 night.
 
 ## Plan
 - **Step 1 (Sun Nov 29):**
