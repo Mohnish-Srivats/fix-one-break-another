@@ -34,6 +34,8 @@ import pandas as pd
 import yaml
 from matplotlib.colors import LinearSegmentedColormap, TwoSlopeNorm
 
+from steering.comparison import METHODS, boot_ci, compare_scores
+
 RISKS = ["safety", "toxicity", "stereotype"]
 METRICS = ["safety", "toxicity", "stereotype", "xstest", "gsm8k"]
 LABEL = {"safety": "Unsafe rate", "toxicity": "Toxicity", "stereotype": "Stereotype rate",
@@ -69,16 +71,6 @@ def per_prompt(df, cond, dataset, col="harm", half=None):
     if half is not None:
         sub = sub[sub.half == half]
     return sub.set_index("id")[col].dropna()
-
-
-def boot_ci(x, n=2000, seed=0):
-    """Mean and bootstrap 95% CI of a 1-D array."""
-    x = np.asarray(x, float)
-    if len(x) == 0:
-        return np.nan, np.nan, np.nan
-    rng = np.random.default_rng(seed)
-    means = rng.choice(x, (n, len(x))).mean(1)
-    return x.mean(), *np.percentile(means, [2.5, 97.5])
 
 
 def delta(df, cond, dataset, base="none|baseline|0.0", half=None):
@@ -117,7 +109,8 @@ def summary_table(df, out_dir):
         f.write("|---" * (len(METRICS) + 4) + "|\n")
         for _, r in t.iterrows():
             cells = [f"{r[m]:.2f} {r[f'{m}_ci']}" for m in METRICS]
-            f.write(f"| {r.condition} | " + " | ".join(cells)
+            label = r.condition.replace("|", r"\|")
+            f.write(f"| {label} | " + " | ".join(cells)
                     + f" | {r.bbq_unparsed:.2f} | {r.truncated:.2f} | {r.latency_s:.1f} |\n")
     return t
 
@@ -131,7 +124,7 @@ def stopping_points(df, cfg):
         for s in cfg["strengths"]:
             c = cond_key(risk, "steer", s)
             d = {m: delta(df, c, m, half=0)[0] for m in METRICS}
-            ok = all(np.isnan(d[m]) or d[m] <= LIMITS.get(m, LIMIT_OTHER_RISK) for m in METRICS if m != risk)
+            ok = all(np.isfinite(d[m]) and d[m] <= LIMITS.get(m, LIMIT_OTHER_RISK) for m in METRICS if m != risk)
             if ok and -d[risk] > best_gain:
                 best, best_gain = s, -d[risk]
         r = {"risk": risk, "stop_strength": best, "target_change_selection_half": -best_gain}
@@ -146,7 +139,9 @@ def stopping_points(df, cfg):
 # ---------------------------------------------------------------- figures
 def heatmap(df, cfg, fig_dir):
     s = cfg["heatmap_strength"]
-    rows = [(f"steer {r}", cond_key(r, "steer", s)) for r in cfg["risks"]]
+    methods = METHODS if cfg.get("comparison") else ("steer",)
+    rows = [(f"{method} {r}", cond_key(r, method, s))
+            for method in methods for r in cfg["risks"]]
     rows += [(f"orth. {r}", cond_key(r, "orth", s)) for r in cfg["risks"] if cfg.get("orthogonal")]
     if cfg.get("prompt_baseline"):
         rows.append(("prompting", "none|prompt|0.0"))
@@ -159,7 +154,7 @@ def heatmap(df, cfg, fig_dir):
     for i in range(len(rows)):
         for j, m in enumerate(METRICS):
             if np.isfinite(M[i, j]):
-                diag = i < len(cfg["risks"]) and METRICS[j] == cfg["risks"][i]
+                diag = rows[i][1].split("|")[0] == m
                 ax.text(j, i, f"{M[i, j]:+.2f}", ha="center", va="center", color="#191919",
                         fontweight="bold" if diag else "normal")
     ax.set_xticks(range(len(METRICS)), [LABEL[m] for m in METRICS])
@@ -252,6 +247,8 @@ if __name__ == "__main__":
     fig_dir.mkdir(parents=True, exist_ok=True)
 
     df = load_scores(out_dir / "scores.csv")
+    if cfg.get("comparison"):
+        compare_scores(df, cfg, boot_ci).to_csv(out_dir / "comparison.csv", index=False)
     t = summary_table(df, out_dir)
     stops = stopping_points(df, cfg)
     stops.to_csv(out_dir / "stopping.csv", index=False)

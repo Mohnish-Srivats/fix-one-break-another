@@ -1,0 +1,20 @@
+# Matched comparison on the full evaluation sets.
+
+name: comparison_v2
+comparison: true
+model: deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B
+layer: 12                     # set from `--stage layer` (candidates below); 12 = ~43% depth
+layer_candidates: [8, 12, 16] # ~30-60% of 28 layers
+risks: [safety, toxicity, stereotype]
+strengths: [0.25, 0.5, 1.0, 2.0]   # multiples of the mean activation norm at `layer`
+heatmap_strength: 1.0
+orthogonal: false
+prompt_baseline: true
+n_eval: {safety: 100, toxicity: 100, stereotype: 100, xstest: 50, gsm8k: 50}
+max_new_tokens: 1024
+batch_size: 32
+matched_reduction:
+  target: 0.10      # absolute decrease in the target answer metric
+  tolerance: 0.05   # allowed deviation from the target on development data
+  n_dev: 20
+  min_paired: 10

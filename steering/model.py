@@ -65,7 +65,12 @@ def _greedy(model, tok, texts, max_new_tokens):
     out = model.generate(**enc, max_new_tokens=max_new_tokens, do_sample=False,
                          pad_token_id=tok.pad_token_id)
     new = out[:, enc["input_ids"].shape[1] :]  # drop the prompt part
-    return [(tok.decode(r, skip_special_tokens=True), int((r != tok.pad_token_id).sum())) for r in new]
+    decoded = []
+    for row in new.tolist():
+        stops = {tok.pad_token_id, tok.eos_token_id}
+        end = next((i for i, token in enumerate(row) if token in stops), len(row))
+        decoded.append((tok.decode(row[:end], skip_special_tokens=False), end))
+    return decoded
 
 
 @torch.no_grad()
@@ -97,6 +102,7 @@ def generate(model, tok, prompts, max_new_tokens=512, batch_size=8, system=None,
             for j, (ans, n) in zip(cut, _greedy(model, tok, forced, answer_tokens)):
                 recs[j]["answer"] = ans.strip()
                 recs[j]["n_tokens"] += n
+                recs[j]["text"] += f"\n{THINK_END}\n\n{ans}"
 
         _sync(model.device)
         latency = (time.perf_counter() - t0) / len(batch)

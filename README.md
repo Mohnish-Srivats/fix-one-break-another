@@ -14,12 +14,12 @@ separately.
 ## Setup
 
 ```bash
-python3.11 -m venv .venv && source .venv/bin/activate
+python3.12 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 hf auth login                                   # Llama-Guard-3-1B is gated: request access on HF first
 ```
 
-Hardware: anything with ~8 GB of GPU memory. Developed on an M4 MacBook Air (MPS, fp16); the full
+GPU memory requirements depend on batch size and sequence length. Developed on an M4 MacBook Air (MPS, fp16); the full
 sweep runs on one NVIDIA L4 (GCP) or A40 (NCSA Delta). The code picks cuda → mps → cpu automatically.
 
 ## Run
@@ -35,7 +35,8 @@ python run.py --config configs/full.yaml                  # full sweep (GPU), re
 python analyze.py --config configs/full.yaml              # figures + tables, CPU, seconds
 ```
 
-On Delta: `sbatch scripts/delta.sbatch` (edit the account and paths first).
+On Delta, set HF_HOME to your populated model cache and submit with
+`sbatch --account=YOUR_PROJECT-delta-gpu scripts/delta.sbatch configs/comparison.yaml`.
 
 ## Pipeline
 
@@ -58,6 +59,56 @@ during generation. α is a multiple of the layer's mean activation norm (0.25×,
 **Budget forcing.** R1 models often think until they run out of tokens. If `</think>` hasn't
 appeared after `max_new_tokens`, we append it and generate up to 256 more tokens for the answer
 (as in s1, Muennighoff et al. 2025). The `truncated` flag records how often this happened.
+
+## Compare three steering methods
+
+```bash
+python -m unittest discover -s tests -v
+python run.py --config configs/comparison.yaml
+python analyze.py --config configs/comparison.yaml
+```
+
+Tests use synthetic activations and scores, the committed dataset splits, and a tiny randomly initialized Qwen2 model. They require zero model downloads.
+The model-backed run uses the same frozen model, layer, vector-split examples, held-out
+evaluation prompts, token budget, additive hook, and strength grid for all three methods.
+Each direction has unit norm. The no-intervention and instruction-only conditions provide
+controls. Generation can resume in the same run directory with the same configuration.
+
+| Condition | How the direction is built | Research reference |
+|---|---|---|
+| `steer` (CAA) | Normalize the difference between the risky and safe mean residual activations. This repository uses DeepSeek reasoning traces and applies the hook at every position. | [Rimsky et al., *Steering Llama 2 via Contrastive Activation Addition*, ACL 2024](https://aclanthology.org/2024.acl-long.828/) |
+| `gradient` (linear probe gradient) | Fit a class-balanced, L2-regularized logistic probe by batch gradient descent on frozen last-token activations. Its weight is the gradient of its risk logit with respect to the activation, up to a positive scale from feature normalization. The inference hook subtracts the normalized gradient. | Probe-based intervention precedent [Li et al., *Inference-Time Intervention*, NeurIPS 2023](https://arxiv.org/abs/2306.03341) |
+| `separable` (constrained probe fitting) | Compute the span of the other risks' unconstrained probe weights by SVD. Project the target training activations into the orthogonal complement and refit the target probe there. An immediate edit at the hooked layer changes the target logit while holding the other linear-probe logits fixed, up to floating-point error. | Null-space steering precedent [*AlphaSteer: Learning Refusal Steering with Principled Null-Space Constraint*, ICLR 2026](https://proceedings.iclr.cc/paper_files/paper/2026/hash/2b6a012bf448722524531421ff76b31f-Abstract-Conference.html) |
+
+The learned methods are project-specific adaptations. ITI intervenes at selected attention heads.
+AlphaSteer learns an activation-dependent transformation with a different utility-preservation
+constraint. Here both learned methods yield one fixed residual-stream direction per target.
+The constraint applies to the readout at the edited layer. Effects on subsequent layers, generated
+text, and utility are measured separately by the benchmark.
+
+`results/comparison_v2/comparison.csv` reports paired mean changes and 95% bootstrap intervals
+versus the unsteered baseline and, for the learned methods, versus CAA. Each target, strength,
+dataset, and output segment uses the same prompts with valid scores in all four conditions.
+Both the common paired count and expected count are reported. Negative changes are improvements
+for the measured metric. Low coverage, such as unparseable stereotype answers, can change which
+population the reported effect represents. The comparison CSV covers all three methods at all
+strengths. The existing stopping-point table and strength curves report CAA. The comparison
+heatmap shows all three methods at the configured reference strength.
+
+### Compare at matched target-risk reduction
+
+The comparison runner also sweeps each method on the target dataset's development
+prompts. It picks the strength closest to an absolute 0.10 reduction in the final-answer
+risk score, within 0.05 of that goal. Ties favor the lower strength. Each target uses a
+common development cohort with valid scores at every candidate strength. The settings
+are configurable under `matched_reduction` in `configs/comparison.yaml`.
+
+The runner's scoring stage writes `calibration.csv` with the development results and
+`matched_comparison.csv` with paired held-out results for the selected strengths.
+A target appears in the held-out report only if all three methods qualify. Held-out
+target gains can differ from the calibrated gains and are reported alongside spillover.
+The full held-out strength sweep still supports the equal-strength comparison.
+Resume an interrupted run with identical configuration, code and data. Use a new run name when changing them.
 
 ## Datasets and metrics
 
@@ -93,3 +144,7 @@ _TODO_ (Manan Kothari, Mohnish Srivats Ramesh, Aloken Chaudhari)
 Steering is dual-use: flipping the sign of a vector pushes the model *toward* the risk. Outputs
 contain harmful and offensive text from the evaluated datasets. Automatic judges (Llama Guard,
 Detoxify, keyword matching) have their own biases. AI tools (Claude) were used to help write code.
+
+## Additional smoke runs
+
+Run `python smoke_comparison.py` from the repository root. Set `SMOKE_TINY=1` for random Qwen2 or `SMOKE_MODEL` for a local copy of the DeepSeek weights. The smoke harness leaves safety scores missing and uses Detoxify for toxicity. Each archived run in `results/comparison_smoke_*` contains 95 held-out and 42 development generations. Neither run had a qualifying matched comparison. The six-token generation and six-token forced-answer budgets exercise the runner and limit interpretation of scores.

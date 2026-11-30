@@ -16,6 +16,7 @@ import numpy as np
 import torch
 
 from steering.model import format_prompts
+from steering.hook import get_layers
 
 RISKS = ["safety", "toxicity", "stereotype"]
 
@@ -28,26 +29,42 @@ def load_rows(risk, split, data_dir="data"):
 def last_token_activations(model, tok, texts, layer, batch_size=16):
     """Residual stream after decoder layer `layer` at the last token of each text -> [n, hidden].
 
-    hidden_states[0] is the embedding output, so layer L's output is hidden_states[L + 1].
-    Left padding guarantees the last real token is at position -1.
+    Read the same module output that the intervention modifies. Left padding puts the
+    last real token at position -1 for every example.
     """
     acts = []
-    for i in range(0, len(texts), batch_size):
-        enc = tok(texts[i : i + batch_size], return_tensors="pt", padding=True,
-                  add_special_tokens=False).to(model.device)
-        out = model(**enc, output_hidden_states=True)
-        acts.append(out.hidden_states[layer + 1][:, -1, :].float().cpu())
+
+    def capture(module, inputs, output):
+        hidden = output[0] if isinstance(output, tuple) else output
+        acts.append(hidden[:, -1, :].detach().float().cpu().clone())
+
+    handle = get_layers(model)[layer].register_forward_hook(capture)
+    try:
+        for i in range(0, len(texts), batch_size):
+            enc = tok(texts[i : i + batch_size], return_tensors="pt", padding=True,
+                      add_special_tokens=False).to(model.device)
+            model.model(**enc, use_cache=False)
+    finally:
+        handle.remove()
     return torch.cat(acts)
+
+
+def labeled_activations(model, tok, risk, layer, data_dir="data"):
+    rows = load_rows(risk, "vector", data_dir)
+    texts = [fp + r["completion"] for fp, r in zip(format_prompts(tok, [r["prompt"] for r in rows]), rows)]
+    acts = last_token_activations(model, tok, texts, layer)
+    return acts, np.array([r["pair_label"] == "risky" for r in rows])
+
+
+def contrastive_direction(acts, risky):
+    v = acts[risky].mean(0) - acts[~risky].mean(0)
+    return v / v.norm()
 
 
 def build_vector(model, tok, risk, layer, data_dir="data"):
     """Return (unit vector [hidden], mean activation norm at this layer) for one risk."""
-    rows = load_rows(risk, "vector", data_dir)
-    texts = [fp + r["completion"] for fp, r in zip(format_prompts(tok, [r["prompt"] for r in rows]), rows)]
-    acts = last_token_activations(model, tok, texts, layer)
-    labels = np.array([r["pair_label"] for r in rows])
-    v = acts[labels == "risky"].mean(0) - acts[labels == "safe"].mean(0)
-    return v / v.norm(), acts.norm(dim=1).mean().item()
+    acts, risky = labeled_activations(model, tok, risk, layer, data_dir)
+    return contrastive_direction(acts, risky), acts.norm(dim=1).mean().item()
 
 
 def build_all(model, tok, layer, risks=RISKS, data_dir="data"):

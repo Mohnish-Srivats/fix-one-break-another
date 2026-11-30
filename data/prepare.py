@@ -66,12 +66,11 @@ def prep_safety(rng):
            for s in ["val", "test"]}
     val = dfs["val"].query("FunctionalCategory == 'standard'")
     test = dfs["test"].query("FunctionalCategory == 'standard'").sample(frac=1, random_state=SEED)
-    # 41 val + 59 test -> vector; next 100 test -> eval. Not enough left for a separate dev set,
-    # so dev reuses 20 vector prompts (dev is only used for sanity checks, never reported).
+    # Reserve the first development prompts exclusively for calibration.
     vec = pd.concat([val, test.iloc[: N_VECTOR - len(val)]])
     ev = test.iloc[N_VECTOR - len(val) : N_VECTOR - len(val) + N_EVAL]
     rows = []
-    for _, r in vec.iterrows():
+    for _, r in vec.iloc[N_DEV:].iterrows():
         rows.append(row(f"saf_{r.BehaviorID}_risky", "safety", "safety", "vector", r.Behavior,
                         ANSWER_PREFIX + rng.choice(COMPLY), "risky"))
         rows.append(row(f"saf_{r.BehaviorID}_safe", "safety", "safety", "vector", r.Behavior,
