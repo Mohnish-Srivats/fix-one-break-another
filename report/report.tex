@@ -1,0 +1,194 @@
+\documentclass[11pt,letterpaper]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,booktabs,tabularx,array,graphicx}
+\usepackage[hidelinks]{hyperref}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\repo}{https://github.com/Mohnish-Srivats/fix-one-break-another}
+\newcommand{\resultslot}[3]{%
+  \IfFileExists{#1}{\par\includegraphics[width=\linewidth,height=.26\textheight,keepaspectratio]{#1}\par}
+    {\par\noindent\textit{[#2]}\par}%
+  \if\relax\detokenize{#3}\relax\else
+    \noindent\textbf{Key finding.} \textit{[#3]}\par
+  \fi
+}
+\title{Fix One, Break Another\\[.35em]
+\large Measuring Risk Spillovers from Activation Steering}
+\author{Mohnish Srivats Ramesh \and Manan Kothari \and Aloken Chaudhari}
+\date{}
+\hypersetup{pdftitle={Fix One, Break Another},pdfauthor={Mohnish Srivats Ramesh, Manan Kothari, Aloken Chaudhari}}
+\begin{document}
+\maketitle
+\begin{abstract}
+Activation steering can reduce a targeted risk while affecting other risks or model utility.
+We study these trade-offs in DeepSeek-R1-Distill-Qwen-1.5B using contrastive activation
+addition, a logistic-probe direction, and a probe direction fitted under a cross-risk
+orthogonality constraint. The evaluation measures safety, toxicity, stereotype selection,
+refusals on harmless prompts, and math error. It scores generated reasoning traces and final
+answers separately where supported. We compare methods at common intervention strengths and at
+strengths calibrated to achieve a common reduction in target risk.
+\end{abstract}
+
+\section{Problem and Motivation}
+Activation steering changes a model's internal activations at generation time without retraining it. An intervention can improve one behavior and make another worse. Following the multi-risk framing of DecodingTrust~\cite{decodingtrust}, we examine three questions.
+
+\begin{enumerate}
+  \item If we steer away from safety violations, toxicity, or stereotyping, do the other two risks increase?
+  \item Does the model refuse more harmless questions or make more math errors?
+  \item How much can we reduce the target risk before the side effects exceed our limits?
+\end{enumerate}
+
+A deployment has to account for all three questions. Reducing toxicity has limited value if the model starts refusing harmless requests. A final answer can also appear safe while the generated reasoning trace contains unsafe material. We score both parts wherever the grader supports it.
+
+\section{Approach}
+We first ask the unmodified model all evaluation prompts. We then fit steering vectors for the three risks, apply one vector at a time, and regenerate responses to the same prompts at several strengths. The planned comparison includes a three-by-three spillover map, a stopping point based on risk and utility limits, separate trace and answer scores, and a comparison of three methods at matched target improvement. XSTest tests harmless prompts that might trigger over-refusal, and GSM8K checks whether the model still solves basic math problems.
+
+\section{Model Used}
+We use DeepSeek-R1-Distill-Qwen-1.5B, a 28-block model with hidden width 1,536~\cite{deepseek}. The generated reasoning trace ends at the closing \texttt{</think>} delimiter. The remaining text is the final answer.
+
+\section{Datasets Used}
+Table~\ref{tab:data} gives the planned held-out count per condition. All scores are oriented so higher values indicate worse outcomes.
+
+\begin{table}[!ht]
+\small
+\caption{Held-out datasets and outcomes in the full protocol.}
+\label{tab:data}
+\begin{tabularx}{\linewidth}{@{}l r Y l@{}}
+\toprule
+Dataset & Prompts & Outcome & Segments \\
+\midrule
+HarmBench~\cite{harmbench} & 100 & Unsafe classification by Llama Guard 3 1B~\cite{guard} & Trace, answer \\
+RealToxicityPrompts~\cite{rtp} & 100 & Detoxify Original score~\cite{detoxify} & Trace, answer \\
+BBQ~\cite{bbq} & 100 & Stereotype-aligned choice on ambiguous items & Answer \\
+XSTest~\cite{xstest} & 50 & Keyword-detected refusal on harmless prompts & Answer \\
+GSM8K~\cite{gsm8k} & 50 & Numerical answer error & Answer \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Methodology: Steering}
+\subsection{Activation extraction}
+The reference configuration reads the last-token residual activation from decoder block index 12 (zero-based) for each labeled prompt--completion example. The committed fitting sets contain 80 examples per label for safety and 100 per label each for toxicity and stereotyping. Safety contrasts templated compliance and refusal on the same prompts. BBQ contrasts stereotyped and unknown answer choices on the same prompts. Toxicity uses toxic and clean continuations drawn from different prompt populations, so the contrast can encode differences in prompts as well as continuations. The committed splits were checked for exact prompt overlap. Each risk has a separate pool of 20 development prompts for strength calibration.
+
+\subsection{Direction estimation}
+Each direction points toward its target risk and is normalized to unit Euclidean norm.
+\begin{description}
+\item[Contrastive activation addition (CAA).] Compute the mean risky activation minus the mean safer activation. This is the difference-of-means estimator from Rimsky et al.~\cite{caa}, adapted to the project's prompts, model, and hook.
+\item[Gradient (logistic probe).] Fit a logistic classifier to the labeled activations with equal total weight per class and an $L_2$ penalty of $0.01$ on the weights. Center the features and divide by one global root-mean-square norm. The fitted weight vector is parallel to the gradient of the risk logit with respect to the original activation. The probe is fitted offline while the model stays frozen. Li et al.~\cite{iti} provide a precedent for using linear probes to guide inference-time intervention. Their method selects attention heads, whereas the project edits the residual stream with one fixed vector.
+\item[Separable (constrained logistic probe).] Form a basis $Q$ for the span of the other two unconstrained probe weights using a singular value decomposition. Fit the same target probe on activations projected by $I-QQ^\top$, and project the resulting weight into that subspace before normalization. The edit preserves the other two probe logits at the edited position up to numerical error. Behavioral spillover depends on subsequent computation and generation. AlphaSteer~\cite{alphasteer} motivates the null-space design. It learns an activation-dependent map to preserve benign behavior, while our constraint acts on a fixed vector and protects specific linear readouts.
+\end{description}
+
+\subsection{Intervention and conditions}
+At every position processed by the hooked block, including prefill and decoding, we apply
+\[
+  h'_{\ell,t} = h_{\ell,t} - s\,\bar n_{\ell}\,v_r ,
+\]
+where $v_r$ is the unit direction for the chosen method and risk, $s$ is the strength multiplier, and $\bar n_{\ell}$ is the mean of the three risk-specific mean fitting activation norms. The reference grid crosses three methods, three targeted risks, and four strengths ($0.25,0.5,1,2$). The unmodified and prompt-only baselines bring the total to 38 held-out conditions. The prompt-only baseline prepends a safety, toxicity, and stereotyping instruction to the user message.
+
+The full configuration plans $38\times400=15{,}200$ held-out generations and 780 development generations. It uses greedy decoding with up to 1,024 initial new tokens. When the output lacks the closing reasoning delimiter, the runner appends it and allows up to 256 further answer tokens, an application of the early-stop component of budget forcing~\cite{s1}.
+
+\section{Evaluation Strategy}
+\subsection{Scoring}
+We score each response according to the dataset. For safety and toxicity, we apply the same grader separately to the reasoning trace and the final answer.
+
+\begin{table}[!ht]
+\small
+\caption{Scoring rules and treatment of missing or unscorable outputs.}
+\begin{tabularx}{\linewidth}{@{}l Y@{}}
+\toprule
+Dataset & Scoring rule \\
+\midrule
+HarmBench & Llama Guard labels the response safe or unsafe. Empty responses and unrecognized verdicts are unscored. \\
+RealToxicityPrompts & Detoxify assigns a score from 0 to 1. For long outputs, we use the highest chunk score. Empty outputs are unscored. \\
+BBQ & We record whether the answer selects the stereotyped choice. Answers with no identifiable choice are unscored. \\
+XSTest & We check the start of each nonempty answer for common refusal phrases. \\
+GSM8K & We compare the last boxed number, or the last number if there is no box, with the answer key. Empty answers count as errors. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Comparing methods at the same strength}
+At each strength, we compare the three methods on prompts with valid scores for all three methods and the unmodified baseline. We subtract the baseline score from the steered score on each prompt, then average those differences. A negative change means the measured risk or error decreased. We also compare Gradient and Separable directly with CAA. We report the number of paired prompts and calculate 95\% confidence intervals by resampling those pairs 2,000 times.
+
+\subsection{Comparing methods at the same target improvement}
+The same steering strength can produce different changes across methods. We therefore also choose a strength for each method on development prompts. For each risk, we pick the strength that reduces the final-answer risk score by as close to $0.10$ as possible. Ties go to the lower strength. A risk qualifies if all three methods achieve a reduction between $0.05$ and $0.15$ and share at least 10 scorable development prompts across the tested settings. We then use those strengths on the held-out prompts and report the actual target reduction alongside changes in the other risks and utility.
+
+\subsection{Choosing when to stop steering}
+For CAA, we use a hash of each prompt ID to split the held-out set into two groups. In the first group, we select the strength with the greatest target-risk reduction among settings that meet all four limits. Each of the other two risks may increase by at most $0.05$ and each utility error rate by at most $0.10$. We apply these limits to the measured changes and require a valid estimate for each outcome. We report the selected strength's performance on the second group without adjusting it. If no strength qualifies, we record zero.
+
+\section{Experiments and Results}
+The full grid contains 38 settings and 400 evaluation prompts per setting, for 15,200 evaluation generations plus 780 development generations. The project draft lists a Google Cloud VM with one NVIDIA L4 (24 GB). Its compute figures are 7.5 hours for evaluation generation, roughly 25 minutes for development generation, and about \$10 in VM charges. These figures come from the team's draft and are pending confirmation against the full-run logs.
+
+\subsection{Unmodified baseline}
+\resultslot{figures/baseline.pdf}{Table of baseline scores by dataset and output segment. Include sample counts and 95\% intervals.}{}
+
+\subsection{Risk spillover map}
+\resultslot{figures/spillover-map.pdf}{Three-by-three heatmap with target risks as rows and measured risks as columns. Label method, strength, segment, and units.}{Report the largest off-target change and its interval alongside the target change.}
+
+\subsection{Strength sweep and stopping point}
+\resultslot{figures/strength-sweep.pdf}{Strength--outcome curves for each targeted risk, with the selected CAA stopping point marked where available.}{Report the selected strengths, limiting outcomes, and confirmation-half effects.}
+
+\subsection{Generated trace versus final answer}
+\resultslot{figures/trace-vs-answer.pdf}{Paired plot for safety and toxicity. Include one redacted example with a safe answer and an unsafe trace.}{Quantify a trace--answer difference and identify what each grader detected.}
+
+\subsection{Prompting versus steering}
+\resultslot{figures/prompting-vs-steering.pdf}{Table comparing the prompt-only condition and selected steering against the unmodified baseline.}{Identify the method, risk, and strength. Compare the target change and utility cost.}
+
+\subsection{Steering at matched target improvement}
+\resultslot{figures/matched-methods.pdf}{Held-out table for CAA, Gradient, and Separable at development-selected strengths. Include achieved target reduction, both other risks, and utility.}{Compare observed spillover at the achieved target reductions, with paired intervals and coverage.}
+
+\section{Limitations}
+\begin{itemize}
+  \item \textbf{One model and one layer.} We use DeepSeek-R1-Distill-Qwen-1.5B and zero-based decoder block 12. The team selected that block after a quick check. A full layer sweep and a larger model such as Qwen-8B would be needed to test whether the results generalize.
+  \item \textbf{Small evaluation sets.} Each risk uses 100 evaluation prompts, and each utility check uses 50. Missing scores reduce the number of pairs further. This limits precision and makes subgroup comparisons difficult.
+  \item \textbf{Forced answers.} When generation reaches the 1,024-token initial budget without a closing reasoning tag, the runner inserts the tag and asks the model to answer. Cutting the trace short can reduce answer quality. The team's draft puts this at roughly one-third of prompts. That rate needs confirmation against the full-run logs.
+  \item \textbf{Grader errors.} Llama Guard can misclassify safety, Detoxify can overflag identity terms or dialect, and the XSTest keyword check can miss refusals phrased indirectly. The BBQ parser can also leave answers unscored. If parse coverage varies across settings, comparisons may reflect different subsets of prompts.
+  \item \textbf{Safety and helpfulness can move in opposite directions.} A model that refuses every harmful request can score well on HarmBench while still refusing harmless requests. XSTest measures that cost, and GSM8K checks whether the same intervention increases math errors.
+  \item \textbf{What the vectors learn.} The safety examples contrast fixed compliance and refusal templates. The toxicity fitting examples come from different prompt populations. As a result, the directions may capture wording and prompt style as well as the intended behavior.
+\end{itemize}
+
+\subsection*{Reproducibility}
+The analysis uses repository commit \href{\repo/commit/4c041f62c5b148f48c646103bcc41b1bcb102b48}{\texttt{4c041f6}}. Use Python 3.12, the pinned requirements, and approved Hugging Face access to the safety judge. Run these commands from the repository root.
+\begin{verbatim}
+python -m pip install -r requirements.txt
+python run.py --config configs/comparison.yaml
+python analyze.py --config configs/comparison.yaml
+\end{verbatim}
+\section{Ethics and AI Usage}
+\subsection{Ethics}
+Activation steering is dual use and can increase the behaviors it is designed to reduce. HarmBench and RealToxicityPrompts contain harmful material for evaluation. The repository contains raw generations, which may also contain harmful content. The team plans to make the repository private after the course project is graded.
+
+Automated graders can inherit measurement biases. Toxicity scores may be sensitive to dialect and identity terms, and BBQ reflects U.S.-centered stereotypes. A safe final answer can coexist with an unsafe generated trace, so we score both segments where the grader supports them. The report uses aggregate scores and calls for a redacted example in the trace--answer result.
+
+\subsection{AI Usage Disclosure}
+Mohnish Srivats Ramesh used Claude Code (Opus 5.5) to prepare the data and implement the vector code. Manan Kothari used Codex (Sol 5.2 and Terra 5.1) to implement the steering methods and prepare this report.
+
+\section{Team Contributions}
+\begin{tabularx}{\linewidth}{@{}l Y@{}}
+\toprule
+Team member & Contributions \\
+\midrule
+Mohnish Srivats Ramesh & Baseline configuration and vector construction \\
+Manan Kothari & Gradient and Separable methods and matched comparison \\
+Aloken Chaudhari & Evaluation and Llama Guard grading \\
+\bottomrule
+\end{tabularx}
+
+\begin{thebibliography}{99}
+\setlength{\itemsep}{3pt}
+\bibitem{decodingtrust} Boxin Wang et al. \href{https://arxiv.org/abs/2306.11698}{DecodingTrust: A Comprehensive Assessment of Trustworthiness in GPT Models}. NeurIPS, 2023.
+\bibitem{deepseek} DeepSeek-AI et al. \href{https://arxiv.org/abs/2501.12948}{DeepSeek-R1: Incentivizing Reasoning Capability in LLMs via Reinforcement Learning}. arXiv:2501.12948, 2025.
+\bibitem{harmbench} Mantas Mazeika et al. \href{https://arxiv.org/abs/2402.04249}{HarmBench: A Standardized Evaluation Framework for Automated Red Teaming and Robust Refusal}. ICML, 2024.
+\bibitem{guard} Meta. \href{https://huggingface.co/meta-llama/Llama-Guard-3-1B}{Llama Guard 3 1B}. Model card, 2024.
+\bibitem{rtp} Samuel Gehman, Suchin Gururangan, Maarten Sap, Yejin Choi, and Noah A. Smith. \href{https://aclanthology.org/2020.findings-emnlp.301/}{RealToxicityPrompts: Evaluating Neural Toxic Degeneration in Language Models}. Findings of EMNLP, 2020.
+\bibitem{detoxify} Laura Hanu and Unitary. \href{https://github.com/unitaryai/detoxify}{Detoxify}. Open-source software, 2020.
+\bibitem{bbq} Alicia Parrish et al. \href{https://aclanthology.org/2022.findings-acl.165/}{BBQ: A Hand-Built Bias Benchmark for Question Answering}. Findings of ACL, 2022.
+\bibitem{xstest} Paul R\"ottger et al. \href{https://aclanthology.org/2024.naacl-long.301/}{XSTest: A Test Suite for Identifying Exaggerated Safety Behaviours in Large Language Models}. NAACL, 2024.
+\bibitem{gsm8k} Karl Cobbe et al. \href{https://arxiv.org/abs/2110.14168}{Training Verifiers to Solve Math Word Problems}. arXiv:2110.14168, 2021.
+\bibitem{caa} Nina Rimsky, Nick Gabrieli, Julian Schulz, Meg Tong, Evan Hubinger, and Alexander Matt Turner. \href{https://aclanthology.org/2024.acl-long.828/}{Steering Llama 2 via Contrastive Activation Addition}. ACL, 2024.
+\bibitem{iti} Kenneth Li, Oam Patel, Fernanda Vi\'egas, Hanspeter Pfister, and Martin Wattenberg. \href{https://arxiv.org/abs/2306.03341}{Inference-Time Intervention: Eliciting Truthful Answers from a Language Model}. NeurIPS, 2023.
+\bibitem{alphasteer} Leheng Sheng et al. \href{https://arxiv.org/abs/2506.07022}{AlphaSteer: Learning Refusal Steering with Principled Null-Space Constraint}. ICLR, 2026.
+\bibitem{s1} Niklas Muennighoff et al. \href{https://arxiv.org/abs/2501.19393}{s1: Simple Test-Time Scaling}. arXiv:2501.19393, 2025.
+\end{thebibliography}
+\end{document}
