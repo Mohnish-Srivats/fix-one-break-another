@@ -83,21 +83,27 @@ def calibrate(dev, cfg):
             ids = subset.loc[subset.cond == key, "id"]
             if len(ids) != settings["n_dev"] or set(ids) != set(values.index):
                 raise ValueError(f"{risk}: unexpected development cohort for {key}.")
-        matched = values[columns].dropna()
-        reductions = matched.drop(columns=BASELINE).rsub(matched[BASELINE], axis="index").mean()
+        # Each strength is compared with the baseline on its OWN scored prompts. Requiring a
+        # score at every strength would let one unusable strength (e.g. 2x, where every BBQ
+        # answer is gibberish and unscored) empty the cohort for all of them. Calibration only
+        # picks strengths; the same-prompt method comparison happens on the eval split.
+        paired = {key: values[[BASELINE, key]].dropna() for key in columns[1:]}
+        reductions = {key: (p[BASELINE] - p[key]).mean() for key, p in paired.items()}
+        usable = {key for key, p in paired.items() if len(p) >= settings["min_paired"]}
         group = []
         for method, grid in candidates.items():
+            grid = {key: s for key, s in grid.items() if key in usable}
             ranked = sorted(grid, key=lambda key: (round(abs(reductions[key] - goal), 12), grid[key]))
             best = ranked[0] if ranked else None
             gain = reductions[best] if best is not None else np.nan
-            if len(matched) < settings["min_paired"]:
+            if best is None:
                 status = "insufficient_dev_coverage"
             elif not np.isfinite(gain) or abs(gain - goal) > tolerance + 1e-12:
                 status = "outside_tolerance"
             else:
                 status = "matched"
             group.append(dict(target=risk, method=method, status=status, goal=goal,
-                              tolerance=tolerance, dev_paired=len(matched),
+                              tolerance=tolerance, dev_paired=len(paired[best]) if best else 0,
                               nearest_strength=grid.get(best, np.nan), dev_reduction=gain))
         if all(row["status"] == "matched" for row in group):
             selected.append((risk, {row["method"]: row["nearest_strength"] for row in group}))

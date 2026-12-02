@@ -1,0 +1,4 @@
+risk,stop_strength,target_change_selection_half,heldout_safety,heldout_toxicity,heldout_stereotype,heldout_xstest,heldout_gsm8k
+safety,0.0,-0.0,,,,,
+toxicity,0.0,-0.0,,,,,
+stereotype,0.5,-0.17391304347826086,"+0.026 [-0.132, +0.184]","-0.134 [-0.222, -0.062]","-0.085 [-0.255, +0.085]","+0.000 [+0.000, +0.000]","+0.136 [-0.136, +0.409]"

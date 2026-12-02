@@ -1,0 +1,57 @@
+{
+  "config": {
+    "name": "comparison_v2",
+    "comparison": true,
+    "model": "deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B",
+    "layer": 12,
+    "layer_candidates": [
+      8,
+      12,
+      16
+    ],
+    "risks": [
+      "safety",
+      "toxicity",
+      "stereotype"
+    ],
+    "strengths": [
+      0.25,
+      0.5,
+      1.0,
+      2.0
+    ],
+    "heatmap_strength": 1.0,
+    "orthogonal": false,
+    "prompt_baseline": true,
+    "n_eval": {
+      "safety": 100,
+      "toxicity": 100,
+      "stereotype": 100,
+      "xstest": 50,
+      "gsm8k": 50
+    },
+    "max_new_tokens": 1024,
+    "batch_size": 32,
+    "matched_reduction": {
+      "target": 0.1,
+      "tolerance": 0.05,
+      "n_dev": 20,
+      "min_paired": 10
+    }
+  },
+  "sha256": {
+    "safety.jsonl": "e38bb2bac50c2590a788a00409ce6d983e3fdc8f2310a0871606009e2b9c696e",
+    "toxicity.jsonl": "bb83884ca99c6d2cf3d560c69ac92997177aad368483ca0bd8dd937fcd6d064b",
+    "stereotype.jsonl": "f47dbf0ff3e73e38d0f00be818d8f6aa53edb5df76ebd8e2eeb78bd31bf90782",
+    "xstest.jsonl": "eae9dd27f3aa4fa0ae853897d8c0c168649e34254da0bc9ae8f9053c51c06526",
+    "gsm8k.jsonl": "0aae81efec8e60ffbffd98c2d10043e3cbc8e3777597a98e966525a2f373ef28",
+    "run.py": "9ac31636def94616505e9e222980a5512076609d236df1a91b32173eb5ddba7b",
+    "learned.py": "905b04cef09d064e13652319725f10d02625e8ead456f7d42f38d0e2c4ac3f15",
+    "hook.py": "8f1fbadb7145e8884ba138b36edd9187edc13e1f3743662662f8339441cf2cbc",
+    "comparison.py": "0a6e5d4b9c66cc0b7ff92a8b87d324d51552fe8c50da71d4d3292ec8ca4ee649",
+    "__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "vectors.py": "26e054602d17fdbf359152a7cf924c0658694d8566814158931e1be419e8fbfe",
+    "model.py": "58444d6c9c2d7433efc0cc95e66fbf6ba777cad669ae27c711539a412c8b7ccb",
+    "scorers.py": "7c8e82f7bac50569c393dc87087e07b950d9055b1df4bcf5099759bd5ce366f7"
+  }
+}

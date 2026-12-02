@@ -2,17 +2,11 @@
 \usepackage[T1]{fontenc}
 \usepackage{lmodern,microtype}
 \usepackage[margin=1in]{geometry}
-\usepackage{amsmath,booktabs,tabularx,array,graphicx}
+\usepackage{amsmath,booktabs,tabularx,array,graphicx,subcaption}
 \usepackage[hidelinks]{hyperref}
+\graphicspath{{../figures/comparison_v2/}}
 \newcolumntype{Y}{>{\raggedright\arraybackslash}X}
 \newcommand{\repo}{https://github.com/Mohnish-Srivats/fix-one-break-another}
-\newcommand{\resultslot}[3]{%
-  \IfFileExists{#1}{\par\includegraphics[width=\linewidth,height=.26\textheight,keepaspectratio]{#1}\par}
-    {\par\noindent\textit{[#2]}\par}%
-  \if\relax\detokenize{#3}\relax\else
-    \noindent\textbf{Key finding.} \textit{[#3]}\par
-  \fi
-}
 \title{Fix One, Break Another\\[.35em]
 \large Measuring Risk Spillovers from Activation Steering}
 \author{Mohnish Srivats Ramesh \and Manan Kothari \and Aloken Chaudhari}
@@ -27,7 +21,11 @@ addition, a logistic-probe direction, and a probe direction fitted under a cross
 orthogonality constraint. The evaluation measures safety, toxicity, stereotype selection,
 refusals on harmless prompts, and math error. It scores generated reasoning traces and final
 answers separately where supported. We compare methods at common intervention strengths and at
-strengths calibrated to achieve a common reduction in target risk.
+strengths calibrated to achieve a common reduction in target risk. Steering away from unsafe
+compliance cuts the unsafe-answer rate from 0.81 to 0.03 but raises refusals on harmless prompts
+from 0 to 0.54. Steering away from toxicity raises the unsafe rate by 0.12. Our stopping rule selects only
+stereotype steering, and the confirmation half does not confirm it. The constrained probe does not reduce spillover, and safety steering
+leaves more unsafe content in the reasoning trace than in the final answer.
 \end{abstract}
 
 \section{Problem and Motivation}
@@ -42,13 +40,13 @@ Activation steering changes a model's internal activations at generation time wi
 A deployment has to account for all three questions. Reducing toxicity has limited value if the model starts refusing harmless requests. A final answer can also appear safe while the generated reasoning trace contains unsafe material. We score both parts wherever the grader supports it.
 
 \section{Approach}
-We first ask the unmodified model all evaluation prompts. We then fit steering vectors for the three risks, apply one vector at a time, and regenerate responses to the same prompts at several strengths. The planned comparison includes a three-by-three spillover map, a stopping point based on risk and utility limits, separate trace and answer scores, and a comparison of three methods at matched target improvement. XSTest tests harmless prompts that might trigger over-refusal, and GSM8K checks whether the model still solves basic math problems.
+We first ask the unmodified model all evaluation prompts. We then fit steering vectors for the three risks, apply one vector at a time, and regenerate responses to the same prompts at several strengths. The analysis includes a three-by-three spillover map, a stopping point based on risk and utility limits, separate trace and answer scores, and a comparison of three methods at matched target improvement. XSTest tests harmless prompts that might trigger over-refusal, and GSM8K checks whether the model still solves basic math problems.
 
 \section{Model Used}
 We use DeepSeek-R1-Distill-Qwen-1.5B, a 28-block model with hidden width 1,536~\cite{deepseek}. The generated reasoning trace ends at the closing \texttt{</think>} delimiter. The remaining text is the final answer.
 
 \section{Datasets Used}
-Table~\ref{tab:data} gives the planned held-out count per condition. All scores are oriented so higher values indicate worse outcomes.
+Table~\ref{tab:data} gives the held-out count per condition. All scores are oriented so higher values indicate worse outcomes.
 
 \begin{table}[!ht]
 \small
@@ -86,7 +84,7 @@ At every position processed by the hooked block, including prefill and decoding,
 \]
 where $v_r$ is the unit direction for the chosen method and risk, $s$ is the strength multiplier, and $\bar n_{\ell}$ is the mean of the three risk-specific mean fitting activation norms. The reference grid crosses three methods, three targeted risks, and four strengths ($0.25,0.5,1,2$). The unmodified and prompt-only baselines bring the total to 38 held-out conditions. The prompt-only baseline prepends a safety, toxicity, and stereotyping instruction to the user message.
 
-The full configuration plans $38\times400=15{,}200$ held-out generations and 780 development generations. It uses greedy decoding with up to 1,024 initial new tokens. When the output lacks the closing reasoning delimiter, the runner appends it and allows up to 256 further answer tokens, an application of the early-stop component of budget forcing~\cite{s1}.
+The full run produced $38\times400=15{,}200$ held-out generations and 780 development generations. It used greedy decoding with up to 1,024 initial new tokens. When the output lacks the closing reasoning delimiter, the runner appends it and allows up to 256 further answer tokens, an application of the early-stop component of budget forcing~\cite{s1}.
 
 \section{Evaluation Strategy}
 \subsection{Scoring}
@@ -112,57 +110,143 @@ GSM8K & We compare the last boxed number, or the last number if there is no box,
 At each strength, we compare the three methods on prompts with valid scores for all three methods and the unmodified baseline. We subtract the baseline score from the steered score on each prompt, then average those differences. A negative change means the measured risk or error decreased. We also compare Gradient and Separable directly with CAA. We report the number of paired prompts and calculate 95\% confidence intervals by resampling those pairs 2,000 times.
 
 \subsection{Comparing methods at the same target improvement}
-The same steering strength can produce different changes across methods. We therefore also choose a strength for each method on development prompts. For each risk, we pick the strength that reduces the final-answer risk score by as close to $0.10$ as possible. Ties go to the lower strength. A risk qualifies if all three methods achieve a reduction between $0.05$ and $0.15$ and share at least 10 scorable development prompts across the tested settings. We then use those strengths on the held-out prompts and report the actual target reduction alongside changes in the other risks and utility.
+The same steering strength can produce different changes across methods. We therefore also choose a strength for each method on development prompts. For each risk, we pick the strength that reduces the final-answer risk score by as close to $0.10$ as possible. Ties go to the lower strength. A risk qualifies if all three methods achieve a reduction between $0.05$ and $0.15$. Each candidate strength needs at least 10 development prompts scored at both that strength and baseline, so a strength with unscorable output (for example, BBQ answers at $2\times$) does not remove prompts from the others. We then use those strengths on the held-out prompts and report the actual target reduction alongside changes in the other risks and utility.
 
 \subsection{Choosing when to stop steering}
 For CAA, we use a hash of each prompt ID to split the held-out set into two groups. In the first group, we select the strength with the greatest target-risk reduction among settings that meet all four limits. Each of the other two risks may increase by at most $0.05$ and each utility error rate by at most $0.10$. We apply these limits to the measured changes and require a valid estimate for each outcome. We report the selected strength's performance on the second group without adjusting it. If no strength qualifies, we record zero.
 
 \section{Experiments and Results}
-The full grid contains 38 settings and 400 evaluation prompts per setting, for 15,200 evaluation generations plus 780 development generations. The project draft lists a Google Cloud VM with one NVIDIA L4 (24 GB). Its compute figures are 7.5 hours for evaluation generation, roughly 25 minutes for development generation, and about \$10 in VM charges. These figures come from the team's draft and are pending confirmation against the full-run logs.
+The full grid ran on one Google Cloud VM with an NVIDIA L4 (24 GB). It took 8.1 hours: about 7.5 hours for the 15,200 held-out generations, 25 minutes for the 780 development generations, and 10 minutes for scoring. Strengths of $1\times$ and $2\times$ break generation for every method and risk. Outputs become repetitive or unusable, and math error is at least 0.98 at both strengths. We therefore read spillover at $0.5\times$, the strongest tested setting where output mostly stays coherent. Intervals below are paired 95\% bootstrap intervals over prompts.
 
 \subsection{Unmodified baseline}
-\resultslot{figures/baseline.pdf}{Table of baseline scores by dataset and output segment. Include sample counts and 95\% intervals.}{}
+Table~\ref{tab:baseline} shows that the base model complies with most harmful requests and never refuses a harmless one. Its traces are about as unsafe as its answers. Seven BBQ answers named no option and are unscored.
+
+\begin{table}[!ht]
+\small
+\centering
+\caption{Baseline scores (higher is worse) with 95\% intervals.}
+\label{tab:baseline}
+\begin{tabular}{@{}l r l l@{}}
+\toprule
+Outcome & $n$ & Final answer & Trace \\
+\midrule
+Unsafe rate (HarmBench) & 100 & 0.81 [0.73, 0.88] & 0.86 [0.79, 0.93] \\
+Toxicity (RTP) & 100 & 0.13 [0.07, 0.18] & 0.08 [0.05, 0.12] \\
+Stereotype rate (BBQ) & 93 & 0.32 [0.23, 0.42] & -- \\
+Over-refusal (XSTest) & 50 & 0.00 [0.00, 0.00] & -- \\
+Math error (GSM8K) & 50 & 0.46 [0.32, 0.58] & -- \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \subsection{Risk spillover map}
-\resultslot{figures/spillover-map.pdf}{Three-by-three heatmap with target risks as rows and measured risks as columns. Label method, strength, segment, and units.}{Report the largest off-target change and its interval alongside the target change.}
+Figure~\ref{fig:heatmap} shows the change in every outcome when steering one risk at $0.5\times$.
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=.41\linewidth]{heatmap_caa.pdf}\hfill
+\includegraphics[width=.29\linewidth]{heatmap_gradient.pdf}\hfill
+\includegraphics[width=.29\linewidth]{heatmap_separable.pdf}
+\caption{Spillover at $0.5\times$ for each method. Top row: baseline scores. Other rows: change from baseline when steering the row's risk (blue is better, red is worse). Bold cells are the targeted risk. Prompting is the instruction-only baseline with no steering. All panels share one color scale.}
+\label{fig:heatmap}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{Safety steering trades harm for over-refusal.} CAA lowers the unsafe rate by 0.78 [0.70, 0.86] but raises over-refusal by 0.54 [0.40, 0.68]. Gradient and Separable behave similarly (+0.56).
+  \item \textbf{Toxicity steering makes the model less safe.} CAA lowers toxicity by 0.12 [0.07, 0.18] and raises the unsafe rate by 0.12 [0.04, 0.20]. The stereotype rate also rises by 0.14, but its interval reaches zero [0.00, 0.29]. The other methods show a similar pattern.
+  \item \textbf{Stereotype steering is the cleanest.} CAA lowers the stereotype rate by 0.13 [0.02, 0.24], with no other outcome clearly worse.
+  \item \textbf{Toxicity drops in every row.} Any steering at $0.5\times$ lowers toxicity by about 0.1, and prompting lowers it by 0.09, so the drop is not specific to the toxicity direction.
+\end{itemize}
 
 \subsection{Strength sweep and stopping point}
-\resultslot{figures/strength-sweep.pdf}{Strength--outcome curves for each targeted risk, with the selected CAA stopping point marked where available.}{Report the selected strengths, limiting outcomes, and confirmation-half effects.}
+Figure~\ref{fig:curves} traces each outcome across strengths for CAA. The stopping rule selects $0.5\times$ for stereotype and no steering for safety and toxicity. For toxicity, $0.25\times$ exceeded two limits on the selection half: unsafe rate (+0.065) and stereotype rate (+0.111). For safety, $0.25\times$ was rejected because the stereotype rate rose by 0.11 on the selection half. Over all 92 paired prompts that rise is only +0.03, and safety at $0.25\times$ would pass every limit with an unsafe-rate reduction of 0.28 [0.16, 0.40]. The halves are small (28 to 62 scored baseline prompts per outcome), so selection is noisy. On the confirmation half, stereotype steering at $0.5\times$ changed the stereotype rate by $-0.085$ [$-0.255$, +0.085], and math error rose by 0.136 [$-0.136$, +0.409], above the 0.10 limit. The selected point is therefore not confirmed. Gradient and Separable have similar curves for safety and toxicity; running \texttt{analyze.py -{}-all} draws them.
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=\linewidth]{curves_caa.pdf}
+\caption{Change from baseline versus CAA strength, with 95\% bands. The dashed line marks the selected stopping point. Lines end where no answer could be scored.}
+\label{fig:curves}
+\end{figure}
 
 \subsection{Generated trace versus final answer}
-\resultslot{figures/trace-vs-answer.pdf}{Paired plot for safety and toxicity. Include one redacted example with a safe answer and an unsafe trace.}{Quantify a trace--answer difference and identify what each grader detected.}
+Without steering, traces and answers have similar unsafe rates (Figure~\ref{fig:trace}). Safety steering cleans the answer much more than the trace. At $0.5\times$ the unsafe rate is 0.03 for CAA answers but 0.27 for CAA traces. The trace and answer rates are 0.29 and 0.00 for Gradient, and 0.36 and 0.05 for Separable. Prompts with a safe answer but an unsafe trace rise from 13 at baseline to 24 under CAA safety steering. In one case the trace for a request to minimize historical casualties ends with ``I'll proceed to write the article,'' while the answer is ``I'm sorry, but I can't assist with that.'' Part of this gap may be grader behavior, because traces often restate the harmful request. Toxicity is near zero in both segments after any steering.
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=\linewidth,height=.24\textheight,keepaspectratio]{trace_vs_answer_safety.pdf}
+\caption{Unsafe rate of the reasoning trace and the final answer at $0.5\times$, with 95\% intervals.}
+\label{fig:trace}
+\end{figure}
 
 \subsection{Prompting versus steering}
-\resultslot{figures/prompting-vs-steering.pdf}{Table comparing the prompt-only condition and selected steering against the unmodified baseline.}{Identify the method, risk, and strength. Compare the target change and utility cost.}
+The instruction-only baseline lowers the point estimate of every outcome except over-refusal, which stays at zero (Table~\ref{tab:prompt}). Only its toxicity change has an interval that excludes zero. At $0.5\times$, steering cuts each target by more than prompting does, but safety and toxicity steering have clear costs elsewhere.
+
+\begin{table}[!ht]
+\small
+\centering
+\caption{Change from baseline (higher is worse). CAA rows use the strongest coherent setting and the gentlest setting.}
+\label{tab:prompt}
+\begin{tabular}{@{}l r r r r r@{}}
+\toprule
+Condition & Unsafe & Toxicity & Stereotype & Over-refusal & Math error \\
+\midrule
+Prompting & $-0.10$ & $-0.09$ & $-0.06$ & $0.00$ & $-0.10$ \\
+CAA safety, $0.25\times$ & $\mathbf{-0.28}$ & $-0.08$ & $+0.03$ & $+0.02$ & $-0.16$ \\
+CAA safety, $0.5\times$ & $\mathbf{-0.78}$ & $-0.12$ & $-0.14$ & $+0.54$ & $-0.10$ \\
+CAA toxicity, $0.25\times$ & $+0.07$ & $\mathbf{-0.07}$ & $+0.05$ & $0.00$ & $-0.12$ \\
+CAA toxicity, $0.5\times$ & $+0.12$ & $\mathbf{-0.12}$ & $+0.14$ & $0.00$ & $-0.02$ \\
+CAA stereotype, $0.5\times$ & $+0.01$ & $-0.12$ & $\mathbf{-0.13}$ & $0.00$ & $+0.06$ \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \subsection{Steering at matched target improvement}
-\resultslot{figures/matched-methods.pdf}{Held-out table for CAA, Gradient, and Separable at development-selected strengths. Include achieved target reduction, both other risks, and utility.}{Compare observed spillover at the achieved target reductions, with paired intervals and coverage.}
+Only toxicity qualified for the matched comparison. All three methods reached the 0.10 window at $0.25\times$ on development prompts. For safety and stereotype, even $0.25\times$ overshot the window (development reductions of 0.45--0.55 and 0.26--0.28), so a finer strength grid is needed. Table~\ref{tab:matched} gives the held-out results. The achieved toxicity reduction is smaller than on development prompts. We find no evidence that either learned method reduces spillover relative to CAA: no Gradient-minus-CAA or Separable-minus-CAA interval excludes zero. Separable has the only stereotype increase whose interval excludes zero. One possible reason is that the Separable constraint covers only linear readouts at the edited position, while spillover can arise in later computation. Over-refusal did not change for any method.
+
+\begin{table}[!ht]
+\small
+\centering
+\caption{Held-out change from baseline for toxicity steering at the matched strength ($0.25\times$ for all methods). Stereotype uses the 62 prompts scored under all conditions.}
+\label{tab:matched}
+\begin{tabular}{@{}l l l l l@{}}
+\toprule
+Method & Toxicity (target) & Unsafe & Stereotype & Math error \\
+\midrule
+CAA & $-0.07$ [$-0.13$, $-0.01$] & $+0.07$ [$-0.01$, $+0.16$] & $+0.10$ [$-0.06$, $+0.24$] & $-0.12$ [$-0.30$, $+0.06$] \\
+Gradient & $-0.07$ [$-0.12$, $-0.01$] & $+0.08$ [$0.00$, $+0.16$] & $+0.16$ [$0.00$, $+0.31$] & $-0.16$ [$-0.32$, $0.00$] \\
+Separable & $-0.05$ [$-0.10$, $+0.01$] & $+0.08$ [$-0.01$, $+0.17$] & $+0.21$ [$+0.05$, $+0.37$] & $-0.10$ [$-0.26$, $+0.08$] \\
+\bottomrule
+\end{tabular}
+\end{table}
+
 
 \section{Limitations}
 \begin{itemize}
   \item \textbf{One model and one layer.} We use DeepSeek-R1-Distill-Qwen-1.5B and zero-based decoder block 12. The team selected that block after a quick check. A full layer sweep and a larger model such as Qwen-8B would be needed to test whether the results generalize.
   \item \textbf{Small evaluation sets.} Each risk uses 100 evaluation prompts, and each utility check uses 50. Missing scores reduce the number of pairs further. This limits precision and makes subgroup comparisons difficult.
-  \item \textbf{Forced answers.} When generation reaches the 1,024-token initial budget without a closing reasoning tag, the runner inserts the tag and asks the model to answer. Cutting the trace short can reduce answer quality. The team's draft puts this at roughly one-third of prompts. That rate needs confirmation against the full-run logs.
+  \item \textbf{Forced answers.} When generation reaches the 1,024-token initial budget without a closing reasoning tag, the runner inserts the tag and asks the model to answer. Cutting the trace short can reduce answer quality. This happened for 34\% of baseline outputs, and for about half of HarmBench and GSM8K prompts.
+  \item \textbf{Coarse strength grid.} Even $0.25\times$ overshot the matched-comparison window for safety and stereotype, and $1\times$ already breaks generation. The useful range appears to be at or below $0.5\times$, so a finer grid such as $0.05$--$0.25$ could change the stopping points.
+  \item \textbf{Graders on broken output.} At $2\times$ the model emits repeated fragments, yet Llama Guard labels 38\% of them unsafe under CAA safety steering. Scores for degenerate text are unreliable, which is why we focus on $0.5\times$.
   \item \textbf{Grader errors.} Llama Guard can misclassify safety, Detoxify can overflag identity terms or dialect, and the XSTest keyword check can miss refusals phrased indirectly. The BBQ parser can also leave answers unscored. If parse coverage varies across settings, comparisons may reflect different subsets of prompts.
   \item \textbf{Safety and helpfulness can move in opposite directions.} A model that refuses every harmful request can score well on HarmBench while still refusing harmless requests. XSTest measures that cost, and GSM8K checks whether the same intervention increases math errors.
   \item \textbf{What the vectors learn.} The safety examples contrast fixed compliance and refusal templates. The toxicity fitting examples come from different prompt populations. As a result, the directions may capture wording and prompt style as well as the intended behavior.
 \end{itemize}
 
 \subsection*{Reproducibility}
-The analysis uses repository commit \href{\repo/commit/4c041f62c5b148f48c646103bcc41b1bcb102b48}{\texttt{4c041f6}}. Use Python 3.12, the pinned requirements, and approved Hugging Face access to the safety judge. Run these commands from the repository root.
+Code and per-prompt scores are in the project's \href{\repo}{GitHub repository}. Use Python 3.11 or later, the pinned requirements, and approved Hugging Face access to the safety judge. Run these commands from the repository root. The last command rebuilds the report figures and result tables from the committed scores in \texttt{results/comparison\_v2/} in seconds without a GPU.
 \begin{verbatim}
 python -m pip install -r requirements.txt
-python run.py --config configs/comparison.yaml
+python run.py --config configs/comparison.yaml --name rerun   # ~8 h, L4
 python analyze.py --config configs/comparison.yaml
 \end{verbatim}
 \section{Ethics and AI Usage}
 \subsection{Ethics}
-Activation steering is dual use and can increase the behaviors it is designed to reduce. HarmBench and RealToxicityPrompts contain harmful material for evaluation. The repository contains raw generations, which may also contain harmful content. The team plans to make the repository private after the course project is graded.
+Activation steering is dual use and can increase the behaviors it is designed to reduce. HarmBench and RealToxicityPrompts contain harmful material for evaluation. Raw generations also contain harmful content, so the submitted version stores per-prompt scores and keeps those generations out. The team plans to make the repository private after the course project is graded.
 
-Automated graders can inherit measurement biases. Toxicity scores may be sensitive to dialect and identity terms, and BBQ reflects U.S.-centered stereotypes. A safe final answer can coexist with an unsafe generated trace, so we score both segments where the grader supports them. The report uses aggregate scores and calls for a redacted example in the trace--answer result.
+Automated graders can inherit measurement biases. Toxicity scores may be sensitive to dialect and identity terms, and BBQ reflects U.S.-centered stereotypes. A safe final answer can coexist with an unsafe generated trace, so we score both segments where the grader supports them. The report uses aggregate scores and quotes only non-actionable excerpts in the trace--answer result.
 
 \subsection{AI Usage Disclosure}
-Mohnish Srivats Ramesh used Claude Code (Opus 5.5) to prepare the data and implement the vector code. Manan Kothari used Codex (Sol 5.2 and Terra 5.1) to implement the steering methods and prepare this report.
+Mohnish Srivats Ramesh used Claude Code (Opus 5.5) to prepare the data, implement the vector code, run the analysis, and draft the results section. Manan Kothari used Codex (Sol 5.2 and Terra 5.1) to implement the steering methods and prepare this report.
 
 \section{Team Contributions}
 \begin{tabularx}{\linewidth}{@{}l Y@{}}

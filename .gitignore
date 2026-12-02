@@ -226,3 +226,19 @@ __marimo__/
 hf_cache/
 results/raw/
 data/raw/
+# Full-run raw generations contain harmful text and exceed GitHub limits; scores are committed.
+results/comparison_v2/generations.jsonl
+results/comparison_v2/dev_generations.jsonl
+*.tgz
+
+# Personal notes and local smoke-test output
+thoughts.md
+results/rerun_smoke_deepseek/
+
+# Local only
+CLAUDE.md
+trace_examples.md
+results/comparison_smoke_*/
+results/smoke*/
+figures/smoke*/
+figures/**/*.png

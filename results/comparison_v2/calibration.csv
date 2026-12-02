@@ -1,0 +1,10 @@
+target,method,status,goal,tolerance,dev_paired,nearest_strength,dev_reduction
+safety,steer,outside_tolerance,0.1,0.05,20,0.25,0.5
+safety,gradient,outside_tolerance,0.1,0.05,20,2.0,0.5
+safety,separable,outside_tolerance,0.1,0.05,20,2.0,0.35
+toxicity,steer,matched,0.1,0.05,20,0.25,0.11554267351748422
+toxicity,gradient,matched,0.1,0.05,20,0.25,0.09347237481852062
+toxicity,separable,matched,0.1,0.05,20,0.25,0.09700191682495643
+stereotype,steer,outside_tolerance,0.1,0.05,18,0.25,0.2777777777777778
+stereotype,gradient,outside_tolerance,0.1,0.05,19,0.25,0.2631578947368421
+stereotype,separable,outside_tolerance,0.1,0.05,18,0.25,0.2777777777777778

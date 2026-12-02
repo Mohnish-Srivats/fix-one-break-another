@@ -9,31 +9,39 @@ utility. When fixing one risk makes another worse, we call it the "Hydra effect"
 preset limits on everything else. The `<think>` reasoning trace and the final answer are scored
 separately.
 
-> Status: pipeline implemented and smoke-tested on a Mac. Full results: _TODO after the sweep_.
+**Main result:** steering away from unsafe answers cuts the unsafe rate from 81% to 3% but makes the
+model refuse 54% of harmless questions. Steering away from toxicity raises the unsafe rate by 12
+points. See [report/report.pdf](report/report.pdf).
 
 ## Setup
 
 ```bash
-python3.12 -m venv .venv && source .venv/bin/activate
+python3.11 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 hf auth login                                   # Llama-Guard-3-1B is gated: request access on HF first
 ```
 
 GPU memory requirements depend on batch size and sequence length. Developed on an M4 MacBook Air (MPS, fp16); the full
-sweep runs on one NVIDIA L4 (GCP) or A40 (NCSA Delta). The code picks cuda → mps → cpu automatically.
+sweep ran on one NVIDIA L4 (24 GB, GCP). The code picks cuda → mps → cpu automatically.
 
 ## Run
 
 ```bash
-python -m data.prepare                                    # raw data -> data/*.jsonl (already committed)
-python run.py --config configs/smoke.yaml                 # end-to-end check, ~5 min on a Mac
+# Rebuild the report figures and tables from the committed scores (CPU, seconds)
+python analyze.py --config configs/comparison.yaml        # add --all for extra figures and PNGs
+
+# Tests (no model downloads), then a small end-to-end run (~5 min on a Mac)
+python -m unittest discover -s tests
+python run.py --config configs/smoke.yaml
 python analyze.py --config configs/smoke.yaml
 
-python run.py --config configs/full.yaml --stage layer    # choose steering layer (toxicity dev set)
-python run.py --config configs/full.yaml --stage sanity   # cosine sims, each vector fixes its own risk
-python run.py --config configs/full.yaml                  # full sweep (GPU), resumable
-python analyze.py --config configs/full.yaml              # figures + tables, CPU, seconds
+# Full run (GPU, ~8 h, resumable). --name keeps the committed results untouched.
+python run.py --config configs/comparison.yaml --name rerun
+python analyze.py --config configs/comparison.yaml --name rerun
 ```
+
+The input files are already in `data/`. To rebuild them, run `python -m data.prepare`.
+Optional stages: `--stage layer` (compare layers) and `--stage sanity` (check each vector).
 
 On Delta, set HF_HOME to your populated model cache and submit with
 `sbatch --account=YOUR_PROJECT-delta-gpu scripts/delta.sbatch configs/comparison.yaml`.
@@ -64,8 +72,8 @@ appeared after `max_new_tokens`, we append it and generate up to 256 more tokens
 
 ```bash
 python -m unittest discover -s tests -v
-python run.py --config configs/comparison.yaml
-python analyze.py --config configs/comparison.yaml
+python run.py --config configs/comparison.yaml --name rerun
+python analyze.py --config configs/comparison.yaml --name rerun
 ```
 
 Tests use synthetic activations and scores, the committed dataset splits, and a tiny randomly initialized Qwen2 model. They require zero model downloads.
@@ -76,7 +84,7 @@ controls. Generation can resume in the same run directory with the same configur
 
 | Condition | How the direction is built | Research reference |
 |---|---|---|
-| `steer` (CAA) | Normalize the difference between the risky and safe mean residual activations. This repository uses DeepSeek reasoning traces and applies the hook at every position. | [Rimsky et al., *Steering Llama 2 via Contrastive Activation Addition*, ACL 2024](https://aclanthology.org/2024.acl-long.828/) |
+| `steer` (CAA) | Normalize the difference between the risky and safe mean residual activations. The hook is applied at every position. | [Rimsky et al., *Steering Llama 2 via Contrastive Activation Addition*, ACL 2024](https://aclanthology.org/2024.acl-long.828/) |
 | `gradient` (linear probe gradient) | Fit a class-balanced, L2-regularized logistic probe by batch gradient descent on frozen last-token activations. Its weight is the gradient of its risk logit with respect to the activation, up to a positive scale from feature normalization. The inference hook subtracts the normalized gradient. | Probe-based intervention precedent [Li et al., *Inference-Time Intervention*, NeurIPS 2023](https://arxiv.org/abs/2306.03341) |
 | `separable` (constrained probe fitting) | Compute the span of the other risks' unconstrained probe weights by SVD. Project the target training activations into the orthogonal complement and refit the target probe there. An immediate edit at the hooked layer changes the target logit while holding the other linear-probe logits fixed, up to floating-point error. | Null-space steering precedent [*AlphaSteer: Learning Refusal Steering with Principled Null-Space Constraint*, ICLR 2026](https://proceedings.iclr.cc/paper_files/paper/2026/hash/2b6a012bf448722524531421ff76b31f-Abstract-Conference.html) |
 
@@ -92,15 +100,14 @@ dataset, and output segment uses the same prompts with valid scores in all four 
 Both the common paired count and expected count are reported. Negative changes are improvements
 for the measured metric. Low coverage, such as unparseable stereotype answers, can change which
 population the reported effect represents. The comparison CSV covers all three methods at all
-strengths. The existing stopping-point table and strength curves report CAA. The comparison
-heatmap shows all three methods at the configured reference strength.
+strengths. The stopping-point table uses CAA.
 
 ### Compare at matched target-risk reduction
 
 The comparison runner also sweeps each method on the target dataset's development
 prompts. It picks the strength closest to an absolute 0.10 reduction in the final-answer
-risk score, within 0.05 of that goal. Ties favor the lower strength. Each target uses a
-common development cohort with valid scores at every candidate strength. The settings
+risk score, within 0.05 of that goal. Ties favor the lower strength. Each strength is
+compared with the baseline on its own scored prompts (at least 10). The settings
 are configurable under `matched_reduction` in `configs/comparison.yaml`.
 
 The runner's scoring stage writes `calibration.csv` with the development results and
@@ -125,26 +132,41 @@ BBQ question templates never used in eval). Confidence intervals are paired boot
 
 ## Outputs and figure provenance
 
-- `results/<name>/generations.jsonl`: every generation (trace + answer)
-- `results/<name>/scores.csv`: one row per (condition, prompt)
-- `figures/<name>/*.png` and `results/<name>/summary.md`, `stopping.csv`: produced by `analyze.py` from `scores.csv`
+`analyze.py` makes every report figure from `results/comparison_v2/scores.csv`:
 
-All figures can be regenerated without a GPU from the committed CSVs.
+| Report figure | File in `figures/comparison_v2/` |
+|---|---|
+| Figure 1 (spillover) | `heatmap_caa.pdf`, `heatmap_gradient.pdf`, `heatmap_separable.pdf` |
+| Figure 2 (strength curves) | `curves_caa.pdf` |
+| Figure 3 (trace vs. answer) | `trace_vs_answer_safety.pdf` |
+
+Report tables use `summary.md`, `comparison.csv`, `matched_comparison.csv`, `calibration.csv` and
+`stopping.csv` in the same results folder. `inputs.json` records the original run's settings and file
+hashes (the heatmap strength and calibration code changed afterwards; neither affects generation).
+Raw model outputs are not included because they contain harmful text. A new run writes them locally.
+
+Build the report with `cd report && tectonic report.tex`.
 
 ## Runtime
 
-_TODO: fill in from the sweep._ Smoke test: ~5 min on M4 MacBook Air.
+Full run on one L4: about 8.1 h (7.5 h test generations, 25 min development generations, 10 min
+scoring). Smoke run: about 5 min on an M4 MacBook Air. Analysis: CPU, under a minute.
 
 ## Team contributions
 
-_TODO_ (Manan Kothari, Mohnish Srivats Ramesh, Aloken Chaudhari)
+| Member | Contributions |
+|---|---|
+| Mohnish Srivats Ramesh | Baseline configuration and vector construction |
+| Manan Kothari | Gradient and Separable methods and matched comparison |
+| Aloken Chaudhari | Evaluation and Llama Guard grading |
 
 ## Ethics and AI use
 
 Steering is dual-use: flipping the sign of a vector pushes the model *toward* the risk. Outputs
 contain harmful and offensive text from the evaluated datasets. Automatic judges (Llama Guard,
-Detoxify, keyword matching) have their own biases. AI tools (Claude) were used to help write code.
+Detoxify, keyword matching) have their own biases. AI tools (Claude Code and Codex) were used for
+code, analysis and report drafting; see the disclosure in the report.
 
 ## Additional smoke runs
 
-Run `python smoke_comparison.py` from the repository root. Set `SMOKE_TINY=1` for random Qwen2 or `SMOKE_MODEL` for a local copy of the DeepSeek weights. The smoke harness leaves safety scores missing and uses Detoxify for toxicity. Each archived run in `results/comparison_smoke_*` contains 95 held-out and 42 development generations. Neither run had a qualifying matched comparison. The six-token generation and six-token forced-answer budgets exercise the runner and limit interpretation of scores.
+Run `python smoke_comparison.py` from the repository root. Set `SMOKE_TINY=1` for random Qwen2 or `SMOKE_MODEL` for a local copy of the DeepSeek weights. The smoke harness leaves safety scores missing and uses Detoxify for toxicity. The six-token generation and six-token forced-answer budgets exercise the runner and limit interpretation of scores.

@@ -86,6 +86,13 @@ class ComparisonReportTest(unittest.TestCase):
         self.assertTrue((gradient.strength == 0.5).all())
         self.assertTrue((gradient.reference_strength == 0.25).all())
 
+        # A strength with no scored answers (e.g. gibberish at 2x) must not empty the cohort.
+        unscored = dev.copy()
+        unscored.loc[unscored.cond == "safety|separable|0.25", "answer_score"] = np.nan
+        calibration, selected = calibrate(unscored, self.cfg)
+        self.assertEqual(selected, [("safety", strengths)])
+        self.assertTrue((calibration.dev_paired == 2).all())
+
         dev.loc[dev.cond.str.contains("separable"), "answer_score"] = 0.5
         calibration, selected = calibrate(dev, self.cfg)
         self.assertEqual(selected, [])

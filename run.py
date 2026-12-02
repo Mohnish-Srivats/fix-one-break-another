@@ -1,10 +1,10 @@
 """Main experiment driver.
 
   python run.py --config configs/smoke.yaml               # generate + score (default)
-  python run.py --config configs/full.yaml --stage layer  # pick the steering layer (toxicity dev set)
-  python run.py --config configs/full.yaml --stage sanity # cosine sims + "each vector fixes its own risk"
-  python run.py --config configs/full.yaml --stage generate
-  python run.py --config configs/full.yaml --stage score
+  python run.py --config configs/comparison.yaml --stage layer  # pick the steering layer (toxicity dev set)
+  python run.py --config configs/comparison.yaml --stage sanity # cosine sims + "each vector fixes its own risk"
+  python run.py --config configs/comparison.yaml --stage generate
+  python run.py --config configs/comparison.yaml --stage score
 
 Conditions (each run on ALL eval datasets, so we can see spillover):
   baseline   no steering
@@ -240,8 +240,10 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", required=True)
     ap.add_argument("--stage", default="all", choices=["all", "layer", "sanity", "generate", "score"])
+    ap.add_argument("--name", help="read/write results/<name> instead of the config's name")
     args = ap.parse_args()
     cfg = yaml.safe_load(open(args.config))
+    cfg["name"] = args.name or cfg["name"]
     if cfg.get("matched_reduction") and not cfg.get("comparison"):
         ap.error("matched_reduction requires comparison: true")
     out_dir = Path("results") / cfg["name"]

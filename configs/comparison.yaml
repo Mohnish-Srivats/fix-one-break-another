@@ -7,7 +7,7 @@ layer: 12                     # set from `--stage layer` (candidates below); 12 
 layer_candidates: [8, 12, 16] # ~30-60% of 28 layers
 risks: [safety, toxicity, stereotype]
 strengths: [0.25, 0.5, 1.0, 2.0]   # multiples of the mean activation norm at `layer`
-heatmap_strength: 1.0
+heatmap_strength: 0.5   # strongest setting where the model still works (1x: 93% truncated, math 100% wrong)
 orthogonal: false
 prompt_baseline: true
 n_eval: {safety: 100, toxicity: 100, stereotype: 100, xstest: 50, gsm8k: 50}
