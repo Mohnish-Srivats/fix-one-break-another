@@ -16,8 +16,6 @@ distro==1.9.0
 filelock==4.3.2
 fonttools==4.69.1
 fsspec==2026.9.0
-google-auth==2.63.1
-google-genai==3.6.1
 h11==0.16.0
 hf-xet==1.8.0
 httpcore2==2.16.2
